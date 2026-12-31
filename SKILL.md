@@ -1,12 +1,16 @@
 ---
 name: browser
 description: >
-  Drive a real Chromium browser with playwright-cli. Use when an agent must open
-  a site, log in, click, fill forms, upload or download files, run page
-  JavaScript, or carry a multi-step task across pages and tabs. The browser has
-  its own persistent profile, separate from the user's own browser. Do not use
-  for reading one page that plain HTTP could fetch, and do not attach to the
-  user's own Chrome unless they explicitly ask for that.
+  Drive a real Chromium browser with playwright-cli, headless by default. Use
+  when an agent must open a site, log in, click, fill forms, upload or download
+  files, run page JavaScript, or carry a multi-step task across pages and tabs.
+  Also use as the fallback when an ordinary web fetch (WebFetch, a web-fetch
+  agent, curl) is blocked or comes back useless: 403, 429 or 503, a timeout, an
+  "enable JavaScript" page, or a page with its content missing. Try this before
+  giving up on the page or reporting it as unreadable. The browser has its own
+  persistent profile, separate from the user's own browser. Do not use as the
+  first choice for reading one page that plain HTTP could fetch, and do not
+  attach to the user's own Chrome unless they explicitly ask for that.
 allowed-tools: Bash(playwright-cli:*)
 compatibility: Node 18+ and a Chromium downloaded by playwright-cli. Linux, macOS or Windows (Git Bash, WSL or PowerShell).
 license: MIT
@@ -51,7 +55,7 @@ Pick one directory and pass it literally on every run:
 ```bash
 mkdir -p "$HOME/.local/share/browser/profile"
 playwright-cli open https://example.com --browser chromium \
-  --profile "$HOME/.local/share/browser/profile" --headed
+  --profile "$HOME/.local/share/browser/profile"
 ```
 
 | Shell | Profile directory |
@@ -69,9 +73,22 @@ back to the in-memory profile.
 - `--browser chromium` is required unless Google Chrome is installed. The default
   channel is `chrome` and fails with `Chromium distribution 'chrome' is not found
   at /opt/google/chrome/chrome`. Other values: `firefox`, `webkit`, `msedge`.
-- `--headed` shows a window; omit it to run headless.
+- Leave out `--headed`: see "Headless by default".
 - This profile is separate from the user's browser. Do not point it at their
   Chrome directory, and do not use `attach`/`--extension` unless asked.
+
+## Headless by default
+
+Run headless. A headed window opens on top of whatever the user is doing and
+takes the focus, and most desktops give no way to open it in the background (on
+Wayland an application cannot choose its own position). Add `--headed` only when:
+
+- the user asks to see the browser or to use it themselves; or
+- the user has to act in it, for example to log in or solve a CAPTCHA. Say why
+  before opening it, and ask first if they are not expecting a window.
+
+Wanting to look at the page is not a reason: use `snapshot` or `screenshot`.
+Switching mode means `close` and `open` again, which drops session cookies.
 
 ## Where to run
 
@@ -81,7 +98,7 @@ itself and never from a child of it you did not create for this purpose:
 ```bash
 mkdir -p /tmp/browser-work && cd /tmp/browser-work
 playwright-cli open https://example.com --browser chromium \
-  --profile "$HOME/.local/share/browser/profile" --headed
+  --profile "$HOME/.local/share/browser/profile"
 ```
 
 | Shell | Scratch directory |
@@ -101,6 +118,36 @@ Snapshots, console logs and videos go to `<cwd>/.playwright-cli/`, fixed at
 launch: whichever directory later commands run in, the files keep landing there.
 That is another reason to launch from a throwaway directory: the artefacts are
 disposable and should not accumulate in the user's home.
+
+## Fallback for a blocked fetch
+
+When a plain fetch was refused or returned an empty shell, read the page here,
+headless.
+
+1. Run `playwright-cli list`. If a browser is already open, it may be in use:
+   read the page in a new tab (`tab-new <url>`), then close that tab and select
+   the previous one again. Do not run `open` or `close` on it.
+2. Otherwise launch one from the scratch directory (see "Where to run"):
+
+   ```bash
+   mkdir -p /tmp/browser-work && cd /tmp/browser-work
+   playwright-cli open https://example.com --browser chromium \
+     --profile "$HOME/.local/share/browser/profile"
+   ```
+
+3. Extract the text rather than snapshotting, and wait a few seconds and read
+   again if it looks incomplete:
+
+   ```bash
+   playwright-cli eval "document.body.innerText"
+   ```
+
+4. Run `playwright-cli close` if step 2 launched the browser.
+
+One page load, plus one retry, is enough. If the site still refuses, or shows a
+CAPTCHA, login or paywall, do not try to get round it: say so and use another
+source, or ask the user whether to open a headed window so they can deal with it.
+After a 429, wait before loading the page, and do not fetch in bulk.
 
 ## First run
 
